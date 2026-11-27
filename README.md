@@ -53,8 +53,25 @@ git clone https://github.com/effgenij/expec
 3. Проверяет обе схемы через `openspec schema validate`.
 4. Печатает следующие шаги.
 
-Флаги: `--dry-run` (показать, ничего не менять), `--force` (перезаписать схемы и
-схему по умолчанию), `--version`, `--help`.
+Флаги:
+
+| Флаг | Что делает |
+|---|---|
+| `--dry-run` | показать план, ничего не менять |
+| `--force` | перезаписать схемы и `schema:` в config.yaml |
+| `--check` | только проверка: схемы, `config.yaml`, скиллы Matt; ничего не пишет |
+| `--no-skills` | пропустить проверку скиллов |
+| `--version`, `--help` | версия и справка |
+
+**Проверка скиллов.** После установки (и по `--check`) скрипт ищет скиллы Matt во
+всех местах, где они могут лежать, — проектные `.agents/skills`, `.claude/skills`,
+`.codex/skills`, `.cursor/skills`, `.pi/skills` и глобальные `~/.agents/skills`,
+`~/.claude/skills`, `~/.codex/skills`, `~/.cursor/skills`, `~/.pi/agent/skills`.
+Симлинки учитываются. Отсутствие обязательного скилла (`grilling`,
+`domain-modeling`, `tdd`, `code-review`) — ошибка с кодом 1 и готовой командой
+установки. `to-tickets`, `implement`, `diagnosing-bugs`,
+`setup-matt-pocock-skills` проверяются как необязательные. Глобальный каталог
+можно подменить переменной `EXpec_HOME` — это нужно тестам и CI.
 
 **Шаг 3 — скиллы Matt.** Без них агент будет ссылаться на несуществующие скиллы:
 

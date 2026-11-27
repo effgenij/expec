@@ -11,6 +11,17 @@ VERSION_FILE="VERSION"
 SCHEMAS="matt matt-lite"
 REPO="${EXpec_REPO:-effgenij/expec}"
 
+# Скиллы, которые вызывают инструкции схем. Первые четыре обязательны.
+SKILLS_REQUIRED="grilling domain-modeling tdd code-review"
+SKILLS_OPTIONAL="to-tickets implement diagnosing-bugs setup-matt-pocock-skills"
+
+# Где скиллы могут лежать: проектные пути относительно каталога, глобальные
+# относительно $HOME. Каталог может быть симлинком на другой — это нормально.
+SKILL_DIRS_PROJECT=".agents/skills .claude/skills .codex/skills .cursor/skills .pi/skills"
+SKILL_DIRS_GLOBAL=".agents/skills .claude/skills .codex/skills .cursor/skills .pi/agent/skills"
+# Домашний каталог для глобальных проверок. Переопределяется в тестах и CI.
+HOME_DIR="${EXpec_HOME:-$HOME}"
+
 usage() {
 	cat <<'EOF'
 Использование: install.sh [каталог] [--dry-run] [--force]
@@ -18,6 +29,8 @@ usage() {
   каталог     корень проекта с уже созданным openspec/ (по умолчанию .)
   --dry-run   показать, что будет сделано, ничего не менять
   --force     перезаписать уже существующие каталоги схем
+  --check     только проверить: схемы, config.yaml, скиллы Matt
+  --no-skills пропустить проверку скиллов Matt
   --version   напечатать версию Expec
   --help      эта справка
 
@@ -28,10 +41,14 @@ EOF
 target="."
 dry_run=0
 force=0
+check_only=0
+skip_skills=0
 for arg in "$@"; do
 	case "$arg" in
 	--dry-run) dry_run=1 ;;
 	--force) force=1 ;;
+	--check) check_only=1 ;;
+	--no-skills) skip_skills=1 ;;
 	-h | --help)
 		usage
 		exit 0
@@ -81,71 +98,154 @@ else
 fi
 
 echo "Expec $version → $target"
-mkdir -p "$target/openspec/schemas"
 
-for schema in $SCHEMAS; do
-	dest="$target/openspec/schemas/$schema"
-	if [ -e "$dest" ] && [ "$force" -eq 0 ]; then
-		echo "  = $schema уже есть, пропускаю (--force чтобы перезаписать)"
-		continue
-	fi
-	if [ "$dry_run" -eq 1 ]; then
-		echo "  + $schema"
-	else
-		rm -rf "$dest"
-		cp -R "$src/schemas/$schema" "$dest"
-		echo "  + $schema"
-	fi
-done
+if [ "$check_only" -eq 0 ]; then
+	mkdir -p "$target/openspec/schemas"
 
-config="$target/openspec/config.yaml"
-if [ -f "$config" ]; then
-	current=$(sed -n 's/^schema:[[:space:]]*//p' "$config" | head -1)
-	if [ "$current" = "matt" ]; then
-		echo "  = config.yaml: schema уже matt"
-	elif [ "$force" -eq 1 ] || [ -z "$current" ] || [ "$current" = "spec-driven" ]; then
+	for schema in $SCHEMAS; do
+		dest="$target/openspec/schemas/$schema"
+		if [ -e "$dest" ] && [ "$force" -eq 0 ]; then
+			echo "  = $schema уже есть, пропускаю (--force чтобы перезаписать)"
+			continue
+		fi
 		if [ "$dry_run" -eq 1 ]; then
-			echo "  * config.yaml: schema: ${current:-<нет>} → matt"
+			echo "  + $schema"
 		else
-			if [ -n "$current" ]; then
-				sed -i.bak "s/^schema:.*/schema: matt/" "$config" && rm -f "$config.bak"
+			rm -rf "$dest"
+			cp -R "$src/schemas/$schema" "$dest"
+			echo "  + $schema"
+		fi
+	done
+fi
+
+if [ "$check_only" -eq 0 ]; then
+	config="$target/openspec/config.yaml"
+	if [ -f "$config" ]; then
+		current=$(sed -n 's/^schema:[[:space:]]*//p' "$config" | head -1)
+		if [ "$current" = "matt" ]; then
+			echo "  = config.yaml: schema уже matt"
+		elif [ "$force" -eq 1 ] || [ -z "$current" ] || [ "$current" = "spec-driven" ]; then
+			if [ "$dry_run" -eq 1 ]; then
+				echo "  * config.yaml: schema: ${current:-<нет>} → matt"
 			else
-				printf 'schema: matt\n' | cat - "$config" >"$config.tmp" && mv "$config.tmp" "$config"
+				if [ -n "$current" ]; then
+					sed -i.bak "s/^schema:.*/schema: matt/" "$config" && rm -f "$config.bak"
+				else
+					printf 'schema: matt\n' | cat - "$config" >"$config.tmp" && mv "$config.tmp" "$config"
+				fi
+				echo "  * config.yaml: schema → matt"
 			fi
-			echo "  * config.yaml: schema → matt"
+		else
+			echo "  ! config.yaml: schema: $current оставлен как есть. Нужен matt — поставьте сами или повторите с --force"
 		fi
 	else
-		echo "  ! config.yaml: schema: $current оставлен как есть. Нужен matt — поставьте сами или повторите с --force"
+		if [ "$dry_run" -eq 1 ]; then
+			echo "  + config.yaml (schema: matt)"
+		else
+			printf 'schema: matt\n' >"$config"
+			echo "  + config.yaml (schema: matt)"
+		fi
 	fi
-else
-	if [ "$dry_run" -eq 1 ]; then
-		echo "  + config.yaml (schema: matt)"
+
+fi
+
+# Ищет скилл в проектных и глобальных каталогах. Печатает места через пробел.
+find_skill() {
+	want=$1
+	places=""
+	for dir in $SKILL_DIRS_PROJECT; do
+		[ -f "$target/$dir/$want/SKILL.md" ] && places="$places $dir"
+	done
+	for dir in $SKILL_DIRS_GLOBAL; do
+		[ -f "$HOME_DIR/$dir/$want/SKILL.md" ] && places="$places ~/$dir"
+	done
+	printf '%s' "${places# }"
+}
+
+check_skills() {
+	echo
+	echo "Скиллы Matt Pocock:"
+	missing=""
+	for name in $SKILLS_REQUIRED; do
+		found=$(find_skill "$name")
+		if [ -n "$found" ]; then
+			echo "  ✓ $name — $found"
+		else
+			echo "  x $name — не найден"
+			missing="$missing $name"
+		fi
+	done
+	for name in $SKILLS_OPTIONAL; do
+		found=$(find_skill "$name")
+		if [ -n "$found" ]; then
+			echo "  · $name — $found"
+		else
+			echo "  · $name — нет (не обязателен)"
+		fi
+	done
+
+	if [ -n "$missing" ]; then
+		echo
+		echo "  Нет обязательных скиллов:$missing"
+		echo "  Без них схемы ссылаются на несуществующие скиллы. Поставьте:"
+		echo "    npx skills@1.9.0 add mattpocock/skills \\"
+		echo "      -s $SKILLS_REQUIRED $SKILLS_OPTIONAL \\"
+		echo "      -a claude-code codex -g -y"
+		return 1
+	fi
+	return 0
+}
+
+schemas_ok=1
+if [ "$check_only" -eq 1 ]; then
+	for schema in $SCHEMAS; do
+		if [ ! -d "$target/openspec/schemas/$schema" ]; then
+			echo "  x $schema — нет схемы (запустите без --check)"
+			schemas_ok=0
+		fi
+	done
+	current=$(sed -n 's/^schema:[[:space:]]*//p' "$target/openspec/config.yaml" 2>/dev/null | head -1)
+	if [ "$current" = "matt" ]; then
+		echo "  ✓ config.yaml: schema matt"
 	else
-		printf 'schema: matt\n' >"$config"
-		echo "  + config.yaml (schema: matt)"
+		echo "  x config.yaml: schema: ${current:-<нет>} (нужен matt)"
+		schemas_ok=0
 	fi
 fi
 
 if [ "$dry_run" -eq 0 ] && command -v openspec >/dev/null 2>&1; then
 	for schema in $SCHEMAS; do
 		[ -d "$target/openspec/schemas/$schema" ] || continue
-		(cd "$target" && openspec schema validate "$schema" >/dev/null 2>&1) &&
-			echo "  ✓ $schema валидна" ||
+		if (cd "$target" && openspec schema validate "$schema" >/dev/null 2>&1); then
+			echo "  ✓ $schema валидна"
+		else
 			echo "  x $schema не прошла валидацию, запустите 'openspec schema validate $schema'"
+			schemas_ok=0
+		fi
 	done
 fi
 
-cat <<EOF
+skills_ok=1
+if [ "$skip_skills" -eq 0 ]; then
+	check_skills || skills_ok=0
+fi
 
-Дальше:
-  1. Скиллы Matt (обязательны для схем):
-     npx skills@1.9.0 add mattpocock/skills \\
-       -s grilling domain-modeling tdd code-review to-tickets implement \\
-          diagnosing-bugs setup-matt-pocock-skills -a claude-code codex -g -y
-  2. Первый change:
-     /openspec-propose "<задача>"
-  3. Короткий маршрут для мелкой фичи:
-     openspec new change <имя> --schema matt-lite
+if [ "$dry_run" -eq 0 ] && { [ "$skills_ok" -eq 0 ] || [ "$schemas_ok" -eq 0 ]; }; then
+	exit 1
+fi
 
-Карта репозитория и правила хранения: docs/storage-map.md
+if [ "$skills_ok" -eq 1 ]; then
+	cat <<EOF
+
+Готово. Дальше:
+  1. Первый change:  /openspec-propose "<задача>"
+  2. Мелкая фича:    openspec new change <имя> --schema matt-lite
+  3. Что где лежит:  docs/storage-map.md
 EOF
+else
+	cat <<EOF
+
+Схемы на месте, но скиллов Matt не хватает — поставьте их и повторите
+проверку: $0 "$target" --check
+EOF
+fi
