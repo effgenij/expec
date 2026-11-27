@@ -28,10 +28,10 @@ out=$(sh "$root/install.sh" "$project")
 printf '%s' "$out" | grep -q "уже есть" || fail "повторный запуск должен пропускать схемы"
 
 # чужой schema без --force не меняется
-printf 'schema: aeca-minimal\n' >"$project/openspec/config.yaml"
+printf 'schema: my-custom\n' >"$project/openspec/config.yaml"
 out=$(sh "$root/install.sh" "$project")
 printf '%s' "$out" | grep -q "оставлен как есть" || fail "должно быть предупреждение"
-grep -qx "schema: aeca-minimal" "$project/openspec/config.yaml" || fail "config изменён без --force"
+grep -qx "schema: my-custom" "$project/openspec/config.yaml" || fail "config изменён без --force"
 
 # с --force меняется
 sh "$root/install.sh" "$project" --force >/dev/null

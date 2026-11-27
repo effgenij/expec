@@ -122,19 +122,6 @@ openspec instructions proposal --schema matt --json | head -20
 
 **Зависимость от скиллов Matt.** Схемы `matt` и `matt-lite` в инструкциях вызывают `grilling`, `domain-modeling`, `tdd`, `code-review`. Без них OpenSpec отработает, но агент будет ссылаться на несуществующие скиллы, поэтому шаг 4 обязателен.
 
-## Что уже сделано в `aeca-meta-front`
-
-- `mise.toml`: `npm:@fission-ai/openspec` 1.16.1 → 2.2.0, `mise.lock`
-  обновлён; глобальная копия 1.4.1 из `npm -g` удалена, глобально стоит 2.2.0.
-- `openspec init --tools agents,pi --scope project --language ru`: 6 скиллов в
-  `.agents/skills/`, включая роутер `openspec`.
-- `openspec/config.yaml`: `schema: matt`, ru-контекст сохранён.
-- `openspec/schemas/{matt,matt-lite}`.
-- Проверки: `openspec validate --all` — 2 passed; существующий change остался
-  на своей схеме.
-- Остался мусор: `.openspec-store/store.yaml` от store-модели, CLI 2.2.0 его не
-  видит. Удалить отдельным коммитом.
-
 ## Открытые вопросы
 
 1. **Когда baseline.** `docs/agents/contour.md` считает baseline наступившим

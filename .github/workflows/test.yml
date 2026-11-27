@@ -1,0 +1,60 @@
+---
+name: test
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "22"
+
+      - name: Установить OpenSpec 2.x
+        run: npm install -g @fission-ai/openspec@2
+
+      - name: Версия
+        run: openspec --version
+
+      - name: Смоук-тест установщика
+        run: bash test/install.test.sh
+
+      - name: Проверить YAML схем
+        run: |
+          set -e
+          tmp=$(mktemp -d)
+          cd "$tmp"
+          openspec init --tools none --no-animation </dev/null
+          cp -R "$GITHUB_WORKSPACE"/schemas/matt \
+                "$GITHUB_WORKSPACE"/schemas/matt-lite \
+                openspec/schemas/
+          openspec schema validate matt
+          openspec schema validate matt-lite
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: shellcheck
+        run: shellcheck install.sh test/install.test.sh
+
+      - name: typos
+        uses: crate-ci/typos@6b8d5532f97e7efe2bf6907daac17b3c9f8926ba
